@@ -410,6 +410,12 @@ func finalizerSQLite(cd *ConnectionDetails) {
 		if err != nil {
 			q = url.Values{}
 		}
+		for k := range sqliteInternalKeys {
+			q.Del(k)
+		}
+		// SQLite databases migrated through a DSN URL record their migrations
+		// in the default table, so honoring this option would rerun them.
+		delete(cd.Options, "migration_table_name")
 	} else {
 		q = url.Values{}
 		for k, v := range cd.Options {
