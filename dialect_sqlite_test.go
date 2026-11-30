@@ -493,6 +493,20 @@ func Test_ConnectionDetails_Finalize_SQLite_InternalOptionsFromURL(t *testing.T)
 	}
 }
 
+func Test_ConnectionDetails_Finalize_SQLite_ProgrammaticMigrationTableName(t *testing.T) {
+	for name, cd := range map[string]*ConnectionDetails{
+		"without URL":                 {Dialect: "sqlite3", Database: "/tmp/foo.db", Options: map[string]string{"migration_table_name": "m"}},
+		"with URL without the option": {URL: "sqlite3:///tmp/foo.db?_fk=true", Options: map[string]string{"migration_table_name": "m"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, cd.Finalize())
+			require.Equal(t, "m", cd.MigrationTableName())
+			require.NoError(t, cd.Finalize())
+			require.Equal(t, "m", cd.MigrationTableName())
+		})
+	}
+}
+
 // Test_ConnectionDetails_Finalize_SQLite_LegacyParams covers the full set of
 // mattn-compatible legacy params translated to _pragma entries.
 func Test_ConnectionDetails_Finalize_SQLite_LegacyParams(t *testing.T) {
