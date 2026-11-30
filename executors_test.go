@@ -365,8 +365,8 @@ func Test_Save(t *testing.T) {
 
 		uat := u.UpdatedAt.UnixNano()
 
-		r.NoError(tx.Save(u))
 		time.Sleep(1 * time.Second)
+		r.NoError(tx.Save(u))
 		r.NotEqual(uat, u.UpdatedAt.UnixNano())
 	})
 }

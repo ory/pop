@@ -477,6 +477,36 @@ func Test_ConnectionDetails_Finalize_SQLite_RawOptions_Override(t *testing.T) {
 	require.Equal(t, "false", cd.Options["_fk"])
 }
 
+func Test_ConnectionDetails_Finalize_SQLite_InternalOptionsFromURL(t *testing.T) {
+	cd := &ConnectionDetails{URL: "sqlite3:///tmp/foo.db?lock=false&retry_limit=7&retry_sleep=3ms&migration_table_name=m"}
+	require.NoError(t, cd.Finalize())
+
+	require.Equal(t, "false", cd.option("lock"))
+	require.Equal(t, 7, cd.RetryLimit())
+	require.Equal(t, 3*time.Millisecond, cd.RetrySleep())
+	require.Equal(t, "schema_migration", cd.MigrationTableName())
+
+	q, err := url.ParseQuery(cd.RawOptions)
+	require.NoError(t, err)
+	for k := range sqliteInternalKeys {
+		require.NotContains(t, q, k)
+	}
+}
+
+func Test_ConnectionDetails_Finalize_SQLite_ProgrammaticMigrationTableName(t *testing.T) {
+	for name, cd := range map[string]*ConnectionDetails{
+		"without URL":                 {Dialect: "sqlite3", Database: "/tmp/foo.db", Options: map[string]string{"migration_table_name": "m"}},
+		"with URL without the option": {URL: "sqlite3:///tmp/foo.db?_fk=true", Options: map[string]string{"migration_table_name": "m"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, cd.Finalize())
+			require.Equal(t, "m", cd.MigrationTableName())
+			require.NoError(t, cd.Finalize())
+			require.Equal(t, "m", cd.MigrationTableName())
+		})
+	}
+}
+
 // Test_ConnectionDetails_Finalize_SQLite_LegacyParams covers the full set of
 // mattn-compatible legacy params translated to _pragma entries.
 func Test_ConnectionDetails_Finalize_SQLite_LegacyParams(t *testing.T) {
