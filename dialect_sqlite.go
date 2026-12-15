@@ -72,7 +72,7 @@ func (m *sqlite) MigrationURL() string {
 }
 
 func (m *sqlite) Create(c *Connection, model *Model, cols columns.Columns) error {
-	return m.locker(m.smGil, func() error {
+	return m.statementLocker(c, func() error {
 		keyType, err := model.PrimaryKeyType()
 		if err != nil {
 			return err
@@ -112,7 +112,7 @@ func (m *sqlite) Create(c *Connection, model *Model, cols columns.Columns) error
 }
 
 func (m *sqlite) Update(c *Connection, model *Model, cols columns.Columns) error {
-	return m.locker(m.smGil, func() error {
+	return m.statementLocker(c, func() error {
 		normalizeTimesToUTC(model.Value)
 		if err := genericUpdate(c, model, cols, m); err != nil {
 			return fmt.Errorf("sqlite update: %w", err)
@@ -123,7 +123,7 @@ func (m *sqlite) Update(c *Connection, model *Model, cols columns.Columns) error
 
 func (m *sqlite) UpdateQuery(c *Connection, model *Model, cols columns.Columns, query Query) (int64, error) {
 	rowsAffected := int64(0)
-	err := m.locker(m.smGil, func() error {
+	err := m.statementLocker(c, func() error {
 		normalizeTimesToUTC(model.Value)
 		if n, err := genericUpdateQuery(c, model, cols, m, query, sqlx.QUESTION); err != nil {
 			rowsAffected = n
@@ -137,7 +137,7 @@ func (m *sqlite) UpdateQuery(c *Connection, model *Model, cols columns.Columns, 
 }
 
 func (m *sqlite) Destroy(c *Connection, model *Model) error {
-	return m.locker(m.smGil, func() error {
+	return m.statementLocker(c, func() error {
 		if err := genericDestroy(c, model, m); err != nil {
 			return fmt.Errorf("sqlite destroy: %w", err)
 		}
@@ -150,7 +150,7 @@ func (m *sqlite) Delete(c *Connection, model *Model, query Query) error {
 }
 
 func (m *sqlite) SelectOne(c *Connection, model *Model, query Query) error {
-	return m.locker(m.smGil, func() error {
+	return m.statementLocker(c, func() error {
 		if err := genericSelectOne(c, model, query); err != nil {
 			return fmt.Errorf("sqlite select one: %w", err)
 		}
@@ -160,7 +160,7 @@ func (m *sqlite) SelectOne(c *Connection, model *Model, query Query) error {
 }
 
 func (m *sqlite) SelectMany(c *Connection, models *Model, query Query) error {
-	return m.locker(m.smGil, func() error {
+	return m.statementLocker(c, func() error {
 		if err := genericSelectMany(c, models, query); err != nil {
 			return fmt.Errorf("sqlite select many: %w", err)
 		}
@@ -171,6 +171,17 @@ func (m *sqlite) SelectMany(c *Connection, models *Model, query Query) error {
 
 func (m *sqlite) Lock(fn func() error) error {
 	return m.locker(m.gil, fn)
+}
+
+// statementLocker serializes statements that run outside a transaction. A
+// transaction can hold SQLite's write lock, and a statement that holds smGil can
+// wait for that lock, so taking smGil inside a transaction would deadlock both
+// until the busy timeout expires.
+func (m *sqlite) statementLocker(c *Connection, fn func() error) error {
+	if c.TX != nil {
+		return fn()
+	}
+	return m.locker(m.smGil, fn)
 }
 
 func (m *sqlite) locker(l *sync.Mutex, fn func() error) error {

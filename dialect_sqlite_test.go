@@ -419,6 +419,55 @@ func parsePragmas(t *testing.T, cd *ConnectionDetails) []string {
 
 // Test_sqlitePragmaSet verifies that the pragma name must be followed by '('
 // to avoid false-positive prefix matches (e.g. foreign_keys_per_table).
+// A write outside a transaction keeps smGil while it waits for SQLite's write
+// lock, which a concurrent transaction holds until it commits. The transaction
+// must be able to run its remaining statements in the meantime.
+func TestSqlite_Transaction_ConcurrentWriteOutsideTransaction(t *testing.T) {
+	type item struct {
+		ID   int    `db:"id"`
+		Name string `db:"name"`
+	}
+
+	for name, statement := range map[string]func(tx *Connection, existing *item) error{
+		"Create": func(tx *Connection, _ *item) error { return tx.Create(&item{Name: "second"}) },
+		"Update": func(tx *Connection, existing *item) error { return tx.Update(existing) },
+		"UpdateQuery": func(tx *Connection, existing *item) error {
+			_, err := tx.Where("id = ?", existing.ID).UpdateQuery(existing, "name")
+			return err
+		},
+		"Destroy":    func(tx *Connection, existing *item) error { return tx.Destroy(existing) },
+		"SelectOne":  func(tx *Connection, existing *item) error { return tx.Find(&item{}, existing.ID) },
+		"SelectMany": func(tx *Connection, _ *item) error { return tx.All(&[]item{}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, err := NewConnection(&ConnectionDetails{
+				URL: "sqlite3://" + filepath.Join(t.TempDir(), "test.db") + "?_fk=true&_busy_timeout=2000&_pragma=journal_mode(WAL)",
+			})
+			require.NoError(t, err)
+			require.NoError(t, c.Open())
+			t.Cleanup(func() { _ = c.Close() })
+			require.NoError(t, c.RawQuery("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)").Exec())
+
+			smGil := c.Dialect.(*sqlite).smGil
+			outside := make(chan error, 1)
+			err = c.Transaction(func(tx *Connection) error {
+				existing := &item{Name: "first"}
+				if err := tx.Create(existing); err != nil {
+					return err
+				}
+				go func() { outside <- c.Create(&item{Name: "outside"}) }()
+				for smGil.TryLock() {
+					smGil.Unlock()
+					time.Sleep(time.Millisecond)
+				}
+				return statement(tx, existing)
+			})
+			require.NoError(t, err)
+			require.NoError(t, <-outside)
+		})
+	}
+}
+
 func Test_sqlitePragmaSet(t *testing.T) {
 	tests := []struct {
 		name       string

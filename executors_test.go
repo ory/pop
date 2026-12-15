@@ -365,8 +365,8 @@ func Test_Save(t *testing.T) {
 
 		uat := u.UpdatedAt.UnixNano()
 
-		r.NoError(tx.Save(u))
 		time.Sleep(1 * time.Second)
+		r.NoError(tx.Save(u))
 		r.NotEqual(uat, u.UpdatedAt.UnixNano())
 	})
 }
@@ -390,6 +390,7 @@ func Test_Save_With_Slice(t *testing.T) {
 
 		uat := u[0].UpdatedAt.UnixNano()
 
+		time.Sleep(50 * time.Millisecond)
 		r.NoError(tx.Save(u))
 		r.NotEqual(uat, u[0].UpdatedAt.UnixNano())
 	})
@@ -1571,7 +1572,7 @@ func Test_UpdateQuery(t *testing.T) {
 		r.NoError(tx.Reload(&u1))
 		r.NoError(tx.Reload(&u2))
 		r.NoError(tx.Reload(&u3))
-		time.Sleep(time.Millisecond * 1)
+		time.Sleep(50 * time.Millisecond)
 
 		// No affected rows
 		count, err := tx.Where("name = ?", "Nemo").UpdateQuery(&User{Bio: nulls.NewString("did-change")}, "bio")
@@ -1640,6 +1641,7 @@ func Test_UpdateColumns_UpdatedAt(t *testing.T) {
 		r.NotZero(user.UpdatedAt)
 		updatedAtBefore := user.UpdatedAt
 
+		time.Sleep(50 * time.Millisecond)
 		user.Name.String = "Bar"
 		err := tx.UpdateColumns(&user, "name", "updated_at") // Update name and updated_at
 		r.NoError(err)
